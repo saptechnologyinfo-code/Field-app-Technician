@@ -293,6 +293,8 @@
   .pl-ed.full{position:fixed;inset:0;z-index:450;margin:0;border-radius:0;overflow:auto;display:flex;flex-direction:column;}
   .pl-ed.full .pl-cv{flex:1;height:auto;}
   .bill-item a{color:#4aa3ff;font-weight:600;}
+  .sp-badge{display:inline-block;font-size:.68rem;font-weight:800;padding:2px 8px;border-radius:20px;background:linear-gradient(135deg,#f59e0b,#ef4444);color:#fff;white-space:nowrap;}
+  tr.sp-row td{background:rgba(245,158,11,.10);} .sal-row.sp-row{border-left:4px solid #f59e0b;}
 </style>
 </head>
 <body>
@@ -1165,6 +1167,13 @@ document.getElementById('jobsBackBtn').addEventListener('click', showHome);
 /* ---------- Salary helpers (shared chart + formatting) ---------- */
 const SAL_ATT = { present:'Present', half_day:'Half day', absent:'Absent', leave:'Leave' };
 function salRs(n){ return 'Rs. ' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits:2, maximumFractionDigits:2 }); }
+/* ---- Special bonus (7th-day bonus): marked in the entry's note as "⭐ SPECIAL BONUS <amount>" ---- */
+const SPECIAL_RE = /⭐ SPECIAL BONUS (\d+(?:\.\d+)?)(?:\s*·\s*)?/;
+function specialOf(note){ const m = /⭐ SPECIAL BONUS (\d+(?:\.\d+)?)/.exec(String(note || '')); return m ? Number(m[1]) : 0; }
+function stripSpecial(note){ return String(note || '').replace(SPECIAL_RE, '').trim(); }
+function withSpecial(note, amt){ const n = stripSpecial(note); return '⭐ SPECIAL BONUS ' + amt + (n ? ' · ' + n : ''); }
+function specialBadge(note){ const a = specialOf(note); return a ? '<span class="sp-badge">⭐ SPECIAL ' + salRs(a) + '</span>' : ''; }
+
 function salYmd(d){ const p = n => String(n).padStart(2,'0'); return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()); }
 function salFmtDate(s){ return new Date(s + 'T00:00:00').toLocaleDateString([], { weekday:'short', day:'numeric', month:'short', year:'numeric' }); }
 function salCompact(v){ const a = Math.abs(v); if(a >= 1e6) return (v/1e6).toFixed(1) + 'M'; if(a >= 1000) return (v/1000).toFixed(a % 1000 ? 1 : 0) + 'k'; return String(Math.round(v)); }
@@ -1314,6 +1323,7 @@ function renderSalary(){
     <div class="sal-stat">Transport paid<b>${salRs(t.transport_paid)}</b></div>
     <div class="sal-stat">Salary earned<b>${salRs(t.salary_due)}</b></div>
     <div class="sal-stat">Transport earned<b>${salRs(t.transport_due)}</b></div>
+    ${d.entries.some(e => specialOf(e.note)) ? `<div class="sal-stat wide">⭐ Special bonus (included in salary earned)<b>${salRs(d.entries.reduce((a, e) => a + specialOf(e.note), 0))}</b></div>` : ''}
     ${d.from ? `<div class="sal-stat wide">Arrears brought forward<b>${salRs(opening)}</b></div>` : ''}
     <div class="sal-stat ${c.total > 0 ? 'warn' : 'good'}">Salary arrears<b>${salRs(c.sal)}</b></div>
     <div class="sal-stat ${c.tr > 0 ? 'warn' : 'good'}">Transport arrears<b>${salRs(c.tr)}</b></div>
@@ -1326,15 +1336,16 @@ function renderSalary(){
 
   const pill = { present:'pill-reached', half_day:'pill-started', absent:'pill-cancelled', leave:'pill-completed' };
   document.getElementById('salaryList').innerHTML = d.entries.length
-    ? d.entries.slice().reverse().map(e => `<div class="sal-row fade-in">
-        <div class="sal-top"><b>${salFmtDate(e.entry_date)}</b><span class="status-pill ${pill[e.attendance] || 'pill-open'}">${SAL_ATT[e.attendance] || esc(e.attendance)}</span></div>
+    ? d.entries.slice().reverse().map(e => `<div class="sal-row fade-in${specialOf(e.note) ? ' sp-row' : ''}">
+        <div class="sal-top"><b>${salFmtDate(e.entry_date)}</b><span>${specialBadge(e.note)} <span class="status-pill ${pill[e.attendance] || 'pill-open'}">${SAL_ATT[e.attendance] || esc(e.attendance)}</span></span></div>
         ${(e.time_in || e.time_out) ? `<div class="sal-line"><span>In / Out</span><b>${salTimesText(e).replace('In ','').replace(' · Out ',' – ')}</b></div>` : ''}
         <div class="sal-line"><span>Salary paid / earned</span><b>${salRs(e.salary_paid)} / ${salRs(e.salary_due)}</b></div>
+        ${specialOf(e.note) ? `<div class="sal-line"><span>⭐ Special bonus (7th day) · normal salary ${salRs(Math.max(0, Number(e.salary_due) - specialOf(e.note)))}</span><b>${salRs(specialOf(e.note))}</b></div>` : ''}
         <div class="sal-line"><span>Transport paid / earned</span><b>${salRs(e.transport_paid)} / ${salRs(e.transport_due)}</b></div>
         ${Number(e.etf_deduction) ? `<div class="sal-line"><span>ETF deducted</span><b>${salRs(e.etf_deduction)}</b></div>` : ''}
         ${(Number(e.arrears_salary_paid) || Number(e.arrears_transport_paid)) ? `<div class="sal-line"><span>Arrears settled${e.arrears_day ? ' (for ' + salFmtDate(e.arrears_day) + ')' : ''}</span><b>${salRs(Number(e.arrears_salary_paid) + Number(e.arrears_transport_paid))}</b></div>` : ''}
         <div class="sal-line"><span>Arrears so far</span><b style="color:${e.run_total > 0 ? 'var(--danger)' : 'var(--success)'};">${salRs(e.run_total)}</b></div>
-        ${e.note ? `<div class="sal-note">${esc(e.note)}</div>` : ''}</div>`).join('')
+        ${stripSpecial(e.note) ? `<div class="sal-note">${esc(stripSpecial(e.note))}</div>` : ''}</div>`).join('')
     : '<div class="empty-note">No salary updates in this period.</div>';
 }
 
@@ -1392,7 +1403,7 @@ async function downloadSalaryPdf(){
         row.push(money(e.salary_due)); if(hasE) row.push(money(e.etf_deduction));
         row.push(money(e.salary_paid), money(e.transport_due), money(e.transport_paid));
         if(hasS){ const sv = Number(e.arrears_salary_paid) + Number(e.arrears_transport_paid); row.push(sv ? money(sv) + (e.arrears_day ? '\nfor ' + e.arrears_day : '') : '0.00'); }
-        row.push(money(e.run_total), e.note || '');
+        row.push(money(e.run_total), (specialOf(e.note) ? 'SPECIAL BONUS ' + money(specialOf(e.note)) + (stripSpecial(e.note) ? ' - ' : '') : '') + stripSpecial(e.note));
         return row;
       }),
       columnStyles: colStyles
