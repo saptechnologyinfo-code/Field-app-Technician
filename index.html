@@ -302,12 +302,6 @@
   .att-head{display:flex;justify-content:space-between;align-items:center;}
   .att-head h2{margin:0;font-size:1.05rem;}
   .att-x{width:36px;height:36px;margin:0;padding:0;background:var(--grey-bg);color:var(--text);border-radius:50%;}
-  .att-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px;}
-  .att-stats div{background:var(--grey-bg);border-radius:12px;padding:10px 4px;text-align:center;font-size:.72rem;color:var(--muted);}
-  .att-stats b{display:block;font-size:1.25rem;color:var(--text);}
-  .att-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;justify-content:center;}
-  .att-badges span{font-size:.75rem;font-weight:700;padding:5px 10px;border-radius:20px;background:var(--warn-bg);color:var(--warn);}
-  .att-badges span.off{background:var(--grey-bg);color:var(--muted);opacity:.6;}
 </style>
 </head>
 <body>
@@ -357,11 +351,6 @@
         <button class="tile t-blue" data-action="office" data-label="Scan Office QR">
           <span class="tile-box"><svg viewBox="0 0 200 200" aria-hidden="true"><rect x="24" y="24" width="152" height="152" rx="18" fill="#f2f6fc"/><path d="M46 46h42v42H46zM112 46h42v42h-42zM46 112h42v42H46z" fill="none" stroke="#164b9e" stroke-width="12"/><path d="M112 112h18v18h-18zM136 136h18v18h-18zM136 112h18v8h-18zM112 140h8v14h-8z" fill="#164b9e"/></svg></span>
           <span class="tile-body"><span class="tile-label">Scan Office QR</span><i class="tile-bar"></i><span class="tile-desc">Mark attendance when you are at the office.</span></span>
-          <span class="go"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span>
-        </button>
-        <button class="tile t-teal" data-action="attendance" data-label="My Achievements">
-          <span class="tile-box"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="72" fill="#f2f6fc" stroke="#1558c4" stroke-width="12"/><path d="M66 102l24 24 46-52" fill="none" stroke="#1e8e5a" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-          <span class="tile-body"><span class="tile-label">My Achievements</span><i class="tile-bar"></i><span class="bal-chip" id="attChip"><small>This month</small><b>Checking…</b></span></span>
           <span class="go"><svg viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span>
         </button>
         <button class="tile t-blue" data-action="jobs" data-label="My Jobs">
@@ -674,14 +663,6 @@
     <div class="error" id="pwError"></div>
     <button class="btn-primary" id="pwSaveBtn">Save new password</button>
     <button class="btn-ghost" id="pwCancelBtn">Cancel</button>
-  </div>
-</div>
-
-<div class="att-bg hidden" id="attModal" role="dialog" aria-modal="true" aria-labelledby="attTitle">
-  <div class="att-box">
-    <div class="att-head"><h2 id="attTitle">My achievements</h2><button class="att-x" id="attClose" aria-label="Close">✕</button></div>
-    <div class="error" id="attError"></div>
-    <div id="attRewards"></div>
   </div>
 </div>
 
@@ -1186,7 +1167,7 @@ function showView(view){
   view.classList.remove('page-in'); void view.offsetWidth; view.classList.add('page-in');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
-function showHome(){ showView(menuView); if(technician){ refreshSalaryTile(); refreshLeaderboardTile(); attRefresh(); } }        // main tile menu
+function showHome(){ showView(menuView); if(technician){ refreshSalaryTile(); refreshLeaderboardTile(); } }        // main tile menu
 function showJobs(){ showView(jobsView); }        // start job + my jobs list
 function showJobDetail(){ showView(jobDetailView); }
 function showSection(label, iconHtml){
@@ -1197,7 +1178,6 @@ function showSection(label, iconHtml){
 
 menuView.querySelectorAll('.tile').forEach(t => t.addEventListener('click', () => {
   if(t.dataset.action === 'office'){ ofcStart(); }
-  else if(t.dataset.action === 'attendance'){ attOpen(); attRefresh(); }
   else if(t.dataset.action === 'jobs'){ showJobs(); loadJobsList(); loadOpenJobs(); loadPermissions(true); loadTeamJobs(); }
   else if(t.dataset.action === 'salary'){ openSalary(); }
   else if(t.dataset.action === 'leaderboard'){ openLeaderboard(); }
@@ -2406,65 +2386,6 @@ async function enterApp(){
   loadTeamJobs(true);
 }
 
-/* ---------- My Achievements (read-only, from attendance the admin records) ---------- */
-const att$ = id => document.getElementById(id);
-let attOwner = null;
-
-// Consecutive worked days up to the latest record. Unrecorded Sundays do not break it.
-function achStreak(entries){
-  const by = {}; entries.forEach(e => by[e.entry_date] = e.attendance);
-  const worked = d => by[d] === 'present' || by[d] === 'half_day';
-  const back = d => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - 1); return salYmd(x); };
-  let day = salYmd(new Date()), n = 0;
-  for(let i = 0; i < 2 && !by[day]; i++) day = back(day);   // admin may not have entered today or yesterday yet
-  while(worked(day) || (!by[day] && new Date(day + 'T00:00:00').getDay() === 0)){ if(worked(day)) n++; day = back(day); }
-  return n;
-}
-
-async function attRefresh(){
-  const who = technician && technician.id; if(!who) return;
-  const chip = att$('attChip');
-  if(attOwner !== who){ attOwner = who; att$('attRewards').innerHTML = '<div class="empty-note">Loading…</div>'; chip.querySelector('b').textContent = 'Checking…'; }
-  att$('attError').textContent = '';
-  try{
-    const month = lbRange('month');
-    const [report, board] = await Promise.all([
-      gsRun('getSalaryReport', who, null, null),
-      gsRun('getLeaderboard', month.from, month.to).catch(() => [])
-    ]);
-    if(!technician || technician.id !== who) return;
-    const mine = report.entries.filter(e => e.entry_date >= month.from && e.entry_date <= month.to);
-    const days = mine.reduce((a, e) => a + (e.attendance === 'present' ? 1 : e.attendance === 'half_day' ? 0.5 : 0), 0);
-    const earned = mine.reduce((a, e) => a + Number(e.salary_due || 0) + Number(e.transport_due || 0), 0);
-    const streak = achStreak(report.entries);
-    const me = lbRank(board).find(x => String(x.id) === String(who)), rank = me && me.rank;
-
-    chip.querySelector('small').textContent = streak ? '🔥 ' + streak + ' days' : 'This month';
-    chip.querySelector('b').textContent = days + ' worked';
-
-    const badges = [['🎯 First day', report.entries.some(e => e.attendance === 'present' || e.attendance === 'half_day')],
-                    ['🔥 6-day streak', streak >= 6], ['💪 20 days this month', days >= 20],
-                    ['🏅 Top 3 this month', !!rank && rank <= 3], ['⭐ Special bonus', mine.some(e => specialOf(e.note))]];
-    att$('attRewards').innerHTML = `<div class="att-stats">
-        <div><b>🔥 ${streak}</b>Day streak</div>
-        <div><b>${days}</b>Days this month</div>
-        <div><b>${rank ? '#' + rank : '—'}</b>Hours rank</div>
-      </div>
-      <div class="sal-stat wide" style="margin-top:10px;text-align:center;">Earned this month (salary + transport)<b>${salRs(earned)}</b></div>
-      <div class="att-badges">${badges.map(b => `<span class="${b[1] ? '' : 'off'}">${b[0]}</span>`).join('')}</div>`;
-  }catch(e){
-    chip.querySelector('b').textContent = '—';
-    att$('attRewards').innerHTML = '';
-    att$('attError').textContent = e.message || 'Could not load achievements.';
-  }
-}
-
-function attOpen(){ att$('attModal').classList.remove('hidden'); }
-function attClose(){ att$('attModal').classList.add('hidden'); }
-att$('attClose').addEventListener('click', attClose);
-att$('attModal').addEventListener('click', e => { if(e.target.id === 'attModal') attClose(); });
-document.addEventListener('keydown', e => { if(e.key === 'Escape') attClose(); });
-
 /* ---------- Scan the office QR (location must be on, and inside the office) ---------- */
 const OFC_URL = EDGE_FUNCTION_URL.replace(/smart-responder$/, 'office-scan');
 const ofc$ = id => document.getElementById(id);
@@ -2532,7 +2453,7 @@ async function ofcStart(){
       await new Promise(r => setTimeout(r, 2000));
       const r = await ofcCall('result', { id: sent.id }).catch(() => null);
       if(run !== ofcRun) return;
-      if(r && r.status === 'ok'){ ofcSay(r.message, 'var(--success)'); refreshSalaryTile(); attRefresh(); return; }
+      if(r && r.status === 'ok'){ ofcSay(r.message, 'var(--success)'); refreshSalaryTile(); return; }
       if(r && r.status === 'dup'){ ofcSay(r.message, 'var(--warn)'); return; }
       if(r && r.status === 'err'){ ofcSay(r.message, 'var(--danger)', true); return; }
     }
